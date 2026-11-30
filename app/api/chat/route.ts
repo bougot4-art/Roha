@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import {timingSafeEqual} from 'node:crypto';
 export const runtime='nodejs';
 export const maxDuration=60;
-const models:Record<string,string>={Gemini:'google/gemini-2.5-flash',Claude:'anthropic/claude-haiku-4.5',GPT:'openai/gpt-4.1-mini'};
+const models:Record<string,string>={Gemini:'google/gemini-3.1-pro-preview',Claude:'anthropic/claude-sonnet-5.5','Claude Opus':'anthropic/claude-opus-5',GPT:'openai/gpt-5.6-sol'};
 function fail(error:string,status:number){return NextResponse.json({error},{status})}
 export async function POST(req:Request){
  const secret=process.env.ECHO_TEST_PASSWORD;
