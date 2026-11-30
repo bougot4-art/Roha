@@ -4,6 +4,13 @@ export const maxDuration=60;
 const models:Record<string,string>={'Gemini Flash':'google/gemini-3.5-flash',Gemini:'google/gemini-3.1-pro-preview',Claude:'anthropic/claude-sonnet-5.5','Claude Opus':'anthropic/claude-opus-5',GPT:'openai/gpt-5.6-sol'};
 function fail(error:string,status:number){return NextResponse.json({error},{status})}
 export async function POST(req:Request){
+ const authorization=req.headers.get('authorization')||'';
+ if(!/^Bearer [^\s]+$/.test(authorization))return fail('회원가입 또는 로그인이 필요해.',401);
+ const authUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
+ const authKey=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+ if(!authUrl||!authKey)return fail('계정 인증 서비스 설정을 확인해 줘.',503);
+ try{const auth=await fetch(authUrl+'/auth/v1/user',{headers:{apikey:authKey,Authorization:authorization},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!auth.ok)return fail('로그인 세션이 만료되었거나 유효하지 않아. 다시 로그인해 줘.',401);const user=await auth.json();if(!user.id||user.is_anonymous)return fail('회원가입 또는 로그인이 필요해.',401);}catch{return fail('계정 인증 서비스에 연결하지 못했어.',503);}
+
  const token=(process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN||'').trim();
  if(!token)return fail('AI Gateway 인증이 필요해.',503);
  if(!/^[\x21-\x7e]+$/.test(token))return fail('AI Gateway 인증 값에 공백 또는 허용되지 않는 문자가 있어. 환경 변수에 발급된 키만 저장해 줘.',503);
