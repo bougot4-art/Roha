@@ -49,7 +49,9 @@ if(stop)return;
 if(r.status===409){blocked=true;SS('저장 충돌 · 로컬 데이터 보존');return}
 if(!r.ok)throw Error('자동 저장 실패 · 재시도 예정');
 const rows=await r.json();if(!rows.length){blocked=true;SS('저장 충돌 · 로컬 데이터 보존');return}
-rev=Number(rows[0].revision);base=serialized;sessionStorage.setItem('echo-sync-restored',owner+':'+rev);SS('자동 저장 완료');
+rev=Number(rows[0].revision);base=serialized;
+const records=Object.entries(payload).map(([data_key,value])=>({user_id:owner,data_key,value,updated_at:new Date().toISOString()}));
+const separated=await fetch(url+'/rest/v1/echo_account_data?on_conflict=user_id,data_key',{method:'POST',headers:{...headers,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(records)});if(!separated.ok){base='';throw Error('분리 저장 실패 · 원본 서버 데이터 보존')};sessionStorage.setItem('echo-sync-restored',owner+':'+rev);SS('자동 저장 완료');
 }catch(e){if(!stop)SS(e instanceof Error?e.message:'자동 저장 실패')}finally{working=false}
 }
 const timer=window.setInterval(tick,3000);const first=window.setTimeout(tick,1000);return()=>{stop=true;clearInterval(timer);clearTimeout(first)};
