@@ -1,14 +1,9 @@
 import {NextResponse} from 'next/server';
-import {timingSafeEqual} from 'node:crypto';
 export const runtime='nodejs';
 export const maxDuration=60;
 const models:Record<string,string>={'Gemini Flash':'google/gemini-3.5-flash',Gemini:'google/gemini-3.1-pro-preview',Claude:'anthropic/claude-sonnet-5.5','Claude Opus':'anthropic/claude-opus-5',GPT:'openai/gpt-5.6-sol'};
 function fail(error:string,status:number){return NextResponse.json({error},{status})}
 export async function POST(req:Request){
- const secret=process.env.ECHO_TEST_PASSWORD;
- if(!secret)return fail('관리자가 테스트 비밀번호를 설정해야 해.',503);
- const supplied=Buffer.from(req.headers.get('x-echo-test-password')||'');const expected=Buffer.from(secret);
- if(supplied.length!==expected.length||!timingSafeEqual(supplied,expected))return fail('테스트 비밀번호가 올바르지 않아.',401);
  const token=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN;
  if(!token)return fail('AI Gateway 인증이 필요해.',503);
  try {
