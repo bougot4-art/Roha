@@ -6,6 +6,7 @@ function fail(error:string,status:number){return NextResponse.json({error},{stat
 export async function POST(req:Request){
  const token=(process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN||'').trim();
  if(!token)return fail('AI Gateway 인증이 필요해.',503);
+ if(!/^[\x21-\x7e]+$/.test(token))return fail('AI Gateway 인증 값에 공백 또는 허용되지 않는 문자가 있어. 환경 변수에 발급된 키만 저장해 줘.',503);
  let stage='요청 읽기';
  try {
  const raw=await req.text();if(raw.length>300000)return fail('요청이 너무 길어.',413);
@@ -22,5 +23,5 @@ export async function POST(req:Request){
  if(typeof reply!=='string'||!reply.trim())return fail('AI가 빈 답변을 반환했어.',502);
  try{const parsed=JSON.parse(reply.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));const blocks=Array.isArray(parsed.blocks)?parsed.blocks.filter((b:unknown):b is {kind:string;name?:string;text:string}=>typeof b==='object'&&b!==null&&['narration','dialogue'].includes((b as {kind:string}).kind)&&typeof (b as {text:unknown}).text==='string').slice(0,40).map((b:{kind:string;name?:string;text:string})=>({kind:b.kind,name:typeof b.name==='string'?b.name.slice(0,100):'',text:b.text.slice(0,12000)})):[];if(blocks.length)return NextResponse.json({text:blocks.map((b:{kind:string;name?:string;text:string})=>b.kind==='dialogue'?(b.name||'NPC')+': '+b.text:b.text).join('\n\n'),blocks,summary:body.summarize&&typeof parsed.summary==='string'?parsed.summary.slice(0,4000):'',model});}catch{}
  return NextResponse.json({text:reply,model});
- }catch(e){const name=e instanceof Error?e.name:'UnknownError';const cause=e instanceof Error&&e.cause&&typeof e.cause==='object'&&'code' in e.cause?String(e.cause.code):'';const code=/^[A-Z0-9_]{1,40}$/.test(cause)?cause:'';console.error('ECHO chat failure',stage,name,code);return fail(name==='TimeoutError'||name==='AbortError'?'AI 응답 시간이 초과됐어. 다른 모델로 다시 시도해 줘.':stage+' 중 오류 ('+name+(code?' / '+code:'')+').',502)}
+ }catch(e){const name=e instanceof Error?e.name:'UnknownError';const cause=e instanceof Error&&e.cause&&typeof e.cause==='object'&&'code' in e.cause?String(e.cause.code):'';const code=/^[A-Z0-9_]{1,40}$/.test(cause)?cause:'';const reason=e instanceof Error&&/ByteString|invalid header|invalid character/i.test(e.message)?'HEADER_FORMAT':e instanceof Error&&/fetch failed/i.test(e.message)?'FETCH_FAILED':'OTHER';console.error('ECHO chat failure',stage,name,code,reason);return fail(name==='TimeoutError'||name==='AbortError'?'AI 응답 시간이 초과됐어. 다른 모델로 다시 시도해 줘.':stage+' 중 오류 ('+name+(code?' / '+code:'')+' / '+reason+').',502)}
 }
