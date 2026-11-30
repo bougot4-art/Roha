@@ -1,5 +1,6 @@
 'use client';
 import {useState,useEffect} from 'react';
+import {cache,flushCache} from './cache';
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export default function Account({onIdentity}:{onIdentity?:(id:string)=>void}){
@@ -15,7 +16,7 @@ useEffect(()=>{
 if(!token||!url||!key)return;
 let stop=false,working=false,blocked=false,rev:number|null=null,base='',owner='',ready=false;
 const headers={apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json'};
-const snap=()=>Object.fromEntries(syncKeys.map(k=>[k,localStorage.getItem(k)]));
+const snap=()=>Object.fromEntries(syncKeys.map(k=>[k,cache.getItem(k)]));
 async function tick(){
 if(stop||working||blocked)return;working=true;
 try{
@@ -25,7 +26,7 @@ const endpoint=url+'/rest/v1/account_sync?user_id=eq.'+encodeURIComponent(owner)
 if(!ready){
 const r=await fetch(endpoint+'&select=payload,revision',{headers});if(!r.ok)throw Error('서버 조회 실패');
 const row=(await r.json())[0];if(stop)return;
-const local=snap(),previous=localStorage.getItem('echo-sync-owner');
+const local=snap(),previous=cache.getItem('echo-sync-owner');
 if(previous&&previous!==owner){blocked=true;SS('다른 계정의 로컬 데이터 감지 · 저장 중지');return}
 if(row){
 rev=Number(row.revision);const remote=Object.fromEntries(syncKeys.map(k=>[k,row.payload[k]??null]));
@@ -33,12 +34,12 @@ base=JSON.stringify(remote);
 if(base!==JSON.stringify(local)){
 if(previous===owner&&sessionStorage.getItem('echo-sync-restored')!==owner+':'+rev&&!window.confirm('서버 데이터를 불러올까? 현재 데이터는 로컬에 백업돼.')){blocked=true;SS('동기화 보류');return}
 for(const k of syncKeys){if(typeof remote[k]==='string')JSON.parse(remote[k])}
-localStorage.setItem('echo-sync-backup-'+owner,JSON.stringify(local));
-try{for(const k of syncKeys){if(typeof remote[k]==='string')localStorage.setItem(k,remote[k]);else localStorage.removeItem(k)}}catch(e){for(const k of syncKeys){const v=local[k];if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}throw e}
-localStorage.setItem('echo-sync-owner',owner);sessionStorage.setItem('echo-sync-restored',owner+':'+rev);location.reload();return
+cache.setItem('echo-sync-backup-'+owner,JSON.stringify(local));
+try{for(const k of syncKeys){if(typeof remote[k]==='string')cache.setItem(k,remote[k]);else cache.removeItem(k)}}catch(e){for(const k of syncKeys){const v=local[k];if(v===null)cache.removeItem(k);else cache.setItem(k,v)}throw e}
+cache.setItem('echo-sync-owner',owner);sessionStorage.setItem('echo-sync-restored',owner+':'+rev);await flushCache();location.reload();return
 }
 }else if(!previous&&Object.values(local).some(v=>v!==null&&v!=='[]'&&v!=='{}')&&!window.confirm('기존 브라우저 데이터를 현재 계정에 저장할까?')){blocked=true;SS('데이터 이전 보류');return}
-localStorage.setItem('echo-sync-owner',owner);ready=true;onIdentity?.(owner);
+cache.setItem('echo-sync-owner',owner);ready=true;onIdentity?.(owner);
 }
 const payload=snap(),serialized=JSON.stringify(payload);if(serialized===base){SS('자동 저장 완료');return}
 SS('자동 저장 중…');
