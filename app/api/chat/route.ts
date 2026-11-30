@@ -4,8 +4,9 @@ export const maxDuration=60;
 const models:Record<string,string>={'Gemini Flash':'google/gemini-3.5-flash',Gemini:'google/gemini-3.1-pro-preview',Claude:'anthropic/claude-sonnet-5.5','Claude Opus':'anthropic/claude-opus-5',GPT:'openai/gpt-5.6-sol'};
 function fail(error:string,status:number){return NextResponse.json({error},{status})}
 export async function POST(req:Request){
- const token=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN;
+ const token=(process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN||'').trim();
  if(!token)return fail('AI Gateway 인증이 필요해.',503);
+ let stage='요청 읽기';
  try {
  const raw=await req.text();if(raw.length>300000)return fail('요청이 너무 길어.',413);
  const body=JSON.parse(raw);const model=Object.hasOwn(models,body.model)?models[body.model]:null;
@@ -13,11 +14,13 @@ export async function POST(req:Request){
  const messages=body.messages.slice(-40).filter((m:unknown):m is {me:boolean;text:string}=>typeof m==='object'&&m!==null&&typeof (m as {me:unknown}).me==='boolean'&&typeof (m as {text:unknown}).text==='string').map((m:{me:boolean;text:string})=>({role:m.me?'user':'assistant',content:m.text.slice(0,12000)}));
  const mode=['혼합형','메신저형','서사형'].includes(body.mode)?body.mode:'혼합형';
  const format='반드시 JSON 객체 하나만 출력한다. blocks 배열의 각 항목은 kind (narration 또는 dialogue), name (대사 화자 이름), text (내용) 필드를 갖는다. 메신저형은 메시지 대사 중심, 서사형은 긴 지문과 대사, 혼합형은 지문과 말풍선 대사를 교차한다. 현재 모드: '+mode+'. '+(body.summarize?'summary 필드에 기존 누적 서사 요약을 보존하며 이번까지의 주요 사건, 관계 변화, 약속, 현재 시간과 장소 및 상태를 2000자 이내로 갱신한다. 사실을 꾸며내지 않는다.':'summary는 빈 문자열로 둔다.');
+ stage='AI Gateway 연결';
  const result=await fetch('https://ai-gateway.vercel.sh/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({model,messages:[{role:'system',content:'너는 캐릭터 롤플레이 진행자다. 설정에 맞는 NPC만 연기하고 PC의 행동이나 대사를 대신 결정하지 않는다. 여러 등장인물은 상황에 맞게 자연스럽게 등장시킨다. 아래 설정과 기억을 참고한다.\n'+format+'\n'+body.context.slice(0,160000)},...messages],max_tokens:body.summarize?3000:1800}),signal:AbortSignal.timeout(50000)});
- if(!result.ok)return fail('AI 응답 실패 ('+result.status+'). 인증, 크레딧, 예산 또는 모델 상태를 확인해 줘.',result.status===429?429:502);
+ stage='AI Gateway 응답';
+ if(!result.ok){console.warn('ECHO gateway status',result.status);return fail('AI 응답 실패 ('+result.status+'). 인증, 크레딧, 예산 또는 모델 상태를 확인해 줘.',result.status===429?429:502);}
  const data=await result.json();const reply=data.choices?.[0]?.message?.content;
  if(typeof reply!=='string'||!reply.trim())return fail('AI가 빈 답변을 반환했어.',502);
  try{const parsed=JSON.parse(reply.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));const blocks=Array.isArray(parsed.blocks)?parsed.blocks.filter((b:unknown):b is {kind:string;name?:string;text:string}=>typeof b==='object'&&b!==null&&['narration','dialogue'].includes((b as {kind:string}).kind)&&typeof (b as {text:unknown}).text==='string').slice(0,40).map((b:{kind:string;name?:string;text:string})=>({kind:b.kind,name:typeof b.name==='string'?b.name.slice(0,100):'',text:b.text.slice(0,12000)})):[];if(blocks.length)return NextResponse.json({text:blocks.map((b:{kind:string;name?:string;text:string})=>b.kind==='dialogue'?(b.name||'NPC')+': '+b.text:b.text).join('\n\n'),blocks,summary:body.summarize&&typeof parsed.summary==='string'?parsed.summary.slice(0,4000):'',model});}catch{}
  return NextResponse.json({text:reply,model});
- }catch{return fail('AI 요청 처리 중 오류가 발생했어.',502)}
+ }catch(e){const name=e instanceof Error?e.name:'UnknownError';const cause=e instanceof Error&&e.cause&&typeof e.cause==='object'&&'code' in e.cause?String(e.cause.code):'';const code=/^[A-Z0-9_]{1,40}$/.test(cause)?cause:'';console.error('ECHO chat failure',stage,name,code);return fail(name==='TimeoutError'||name==='AbortError'?'AI 응답 시간이 초과됐어. 다른 모델로 다시 시도해 줘.':stage+' 중 오류 ('+name+(code?' / '+code:'')+').',502)}
 }
