@@ -10,33 +10,48 @@ async function submit(e:React.FormEvent){e.preventDefault();if(!url||!key){N('�
 async function logout(){if(!url||!key)return;B(true);try{const r=await fetch(url+'/auth/v1/logout',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+token}});if(!r.ok)N('서버 로그아웃 확인 실패. 이 브라우저의 세션은 제거했어.');else N('로그아웃 완료')}catch{N('서버 연결 실패. 이 브라우저의 세션은 제거했어.')}finally{sessionStorage.removeItem('echo-auth-token');T('');U('');B(false)}}
 
 const syncKeys=['echo-characters','echo-logs','echo-profile','echo-library','echo-personas','echo-notes','echo-memories','echo-work-drafts','echo-chat-modes','echo-stories','echo-relationship-modes'];
-async function sync(direction:'upload'|'download'){
-if(!url||!key||!token||busy)return;
-B(true);
-try{
+const [status,SS]=useState('연결 확인 중');
+useEffect(()=>{
+if(!token||!url||!key)return;
+let stop=false,working=false,blocked=false,rev:number|null=null,base='',owner='',ready=false;
 const headers={apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json'};
-const identity=await fetch(url+'/auth/v1/user',{headers});
-if(!identity.ok)throw Error('로그인이 만료됐어. 다시 로그인해 줘.');
-const u=await identity.json();if(!u.id)throw Error('계정 확인 실패');
-const endpoint=url+'/rest/v1/account_sync?user_id=eq.'+encodeURIComponent(u.id);
-const r=await fetch(endpoint+'&select=payload,revision',{headers});if(!r.ok)throw Error('서버 데이터 조회 실패');
-const rows=await r.json();const row=rows[0];
-if(direction==='download'){
-if(!row){N('서버에 저장된 데이터가 없어. 먼저 서버 저장을 해 줘.');return}
-if(!window.confirm('현재 브라우저 데이터를 서버 데이터로 교체할까? 기존 데이터는 이 브라우저에 백업돼.'))return;
-const backup=Object.fromEntries(syncKeys.map(k=>[k,localStorage.getItem(k)]));
-localStorage.setItem('echo-sync-backup-'+u.id,JSON.stringify(backup));
-try{for(const k of syncKeys){const v=row.payload[k];if(typeof v==='string'){JSON.parse(v);localStorage.setItem(k,v)}else localStorage.removeItem(k)}}catch(e){for(const k of syncKeys){const v=backup[k];if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}throw e}
-location.reload();return;
+const snap=()=>Object.fromEntries(syncKeys.map(k=>[k,localStorage.getItem(k)]));
+async function tick(){
+if(stop||working||blocked)return;working=true;
+try{
+if(!owner){const r=await fetch(url+'/auth/v1/user',{headers});if(!r.ok)throw Error('로그인 만료');owner=(await r.json()).id;if(!owner)throw Error('계정 확인 실패')}
+if(stop)return;
+const endpoint=url+'/rest/v1/account_sync?user_id=eq.'+encodeURIComponent(owner);
+if(!ready){
+const r=await fetch(endpoint+'&select=payload,revision',{headers});if(!r.ok)throw Error('서버 조회 실패');
+const row=(await r.json())[0];if(stop)return;
+const local=snap(),previous=localStorage.getItem('echo-sync-owner');
+if(previous&&previous!==owner){blocked=true;SS('다른 계정의 로컬 데이터 감지 · 저장 중지');return}
+if(row){
+rev=Number(row.revision);const remote=Object.fromEntries(syncKeys.map(k=>[k,row.payload[k]??null]));
+base=JSON.stringify(remote);
+if(base!==JSON.stringify(local)){
+if(previous===owner&&sessionStorage.getItem('echo-sync-restored')!==owner+':'+rev&&!window.confirm('서버 데이터를 불러올까? 현재 데이터는 로컬에 백업돼.')){blocked=true;SS('동기화 보류');return}
+for(const k of syncKeys){if(typeof remote[k]==='string')JSON.parse(remote[k])}
+localStorage.setItem('echo-sync-backup-'+owner,JSON.stringify(local));
+try{for(const k of syncKeys){if(typeof remote[k]==='string')localStorage.setItem(k,remote[k]);else localStorage.removeItem(k)}}catch(e){for(const k of syncKeys){const v=local[k];if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}throw e}
+localStorage.setItem('echo-sync-owner',owner);sessionStorage.setItem('echo-sync-restored',owner+':'+rev);location.reload();return
 }
-if(!window.confirm(row?'기존 서버 데이터를 현재 브라우저 데이터로 교체할까? 다른 기기의 변경 내용이 사라질 수 있어.':'현재 브라우저 데이터를 이 계정에 저장할까?'))return;
-const payload=Object.fromEntries(syncKeys.map(k=>[k,localStorage.getItem(k)]));
-const body={payload,revision:row?Number(row.revision)+1:1,updated_at:new Date().toISOString()};
-const result=await fetch(row?endpoint+'&revision=eq.'+encodeURIComponent(row.revision):url+'/rest/v1/account_sync',{method:row?'PATCH':'POST',headers:{...headers,Prefer:'return=representation'},body:JSON.stringify(row?body:{...body,user_id:u.id})});
-if(!result.ok)throw Error('서버 저장 실패. 기존 데이터는 유지돼.');
-const saved=await result.json();if(!saved.length)throw Error('다른 기기에서 데이터가 변경됐어. 다시 확인해 줘.');
-N('서버 저장 완료');
-}catch(e){N(e instanceof Error?e.message:'동기화 실패')}finally{B(false)}
+}else if(!previous&&Object.values(local).some(v=>v!==null&&v!=='[]'&&v!=='{}')&&!window.confirm('기존 브라우저 데이터를 현재 계정에 저장할까?')){blocked=true;SS('데이터 이전 보류');return}
+localStorage.setItem('echo-sync-owner',owner);ready=true;
 }
-return <section><h2>ECHO 계정</h2>{user?<><p>{user}</p><button disabled={busy} onClick={logout}>로그아웃</button></>:<form onSubmit={submit}><button type="button" disabled={busy} onClick={()=>social('google')} style={{background:"#fff",color:"#202124",width:"100%",marginBottom:12}}>Google 계정으로 계속하기</button><label>이메일<input type="email" autoComplete="email" required value={email} onChange={e=>E(e.target.value)}/></label><label>비밀번호<input type="password" autoComplete={signup?'new-password':'current-password'} required minLength={8} value={password} onChange={e=>P(e.target.value)}/></label><button disabled={busy}>{busy?'처리 중':signup?'회원가입':'로그인'}</button><button type="button" disabled={busy} onClick={()=>{S(!signup);N('')}}>{signup?'로그인으로 돌아가기':'새 계정 만들기'}</button></form>}<p role="status">{notice}</p>{user&&<div><h3>계정 데이터 동기화</h3><button disabled={busy} onClick={()=>sync('upload')}>서버 저장</button> <button disabled={busy} onClick={()=>sync('download')}>서버 불러오기</button><p><small>수동 동기화 · 작품, 채팅, 프로필, 페르소나 및 기억을 저장해. 에코 지갑은 제외돼.</small></p></div>}</section>
+const payload=snap(),serialized=JSON.stringify(payload);if(serialized===base){SS('자동 저장 완료');return}
+SS('자동 저장 중…');
+const body={payload,revision:(rev??0)+1,updated_at:new Date().toISOString()};
+const r=await fetch(rev===null?url+'/rest/v1/account_sync':endpoint+'&revision=eq.'+rev,{method:rev===null?'POST':'PATCH',headers:{...headers,Prefer:'return=representation'},body:JSON.stringify(rev===null?{...body,user_id:owner}:body)});
+if(stop)return;
+if(r.status===409){blocked=true;SS('저장 충돌 · 로컬 데이터 보존');return}
+if(!r.ok)throw Error('자동 저장 실패 · 재시도 예정');
+const rows=await r.json();if(!rows.length){blocked=true;SS('저장 충돌 · 로컬 데이터 보존');return}
+rev=Number(rows[0].revision);base=serialized;sessionStorage.setItem('echo-sync-restored',owner+':'+rev);SS('자동 저장 완료');
+}catch(e){if(!stop)SS(e instanceof Error?e.message:'자동 저장 실패')}finally{working=false}
+}
+const timer=window.setInterval(tick,3000);const first=window.setTimeout(tick,1000);return()=>{stop=true;clearInterval(timer);clearTimeout(first)};
+},[token]);
+return <section><h2>ECHO 계정</h2>{user?<><p>{user}</p><button disabled={busy} onClick={logout}>로그아웃</button></>:<form onSubmit={submit}><button type="button" disabled={busy} onClick={()=>social('google')} style={{background:"#fff",color:"#202124",width:"100%",marginBottom:12}}>Google 계정으로 계속하기</button><label>이메일<input type="email" autoComplete="email" required value={email} onChange={e=>E(e.target.value)}/></label><label>비밀번호<input type="password" autoComplete={signup?'new-password':'current-password'} required minLength={8} value={password} onChange={e=>P(e.target.value)}/></label><button disabled={busy}>{busy?'처리 중':signup?'회원가입':'로그인'}</button><button type="button" disabled={busy} onClick={()=>{S(!signup);N('')}}>{signup?'로그인으로 돌아가기':'새 계정 만들기'}</button></form>}<p role="status">{notice}</p>{user&&<div><h3>계정 데이터 동기화</h3><p role="status">{status}</p><p><small>자동 동기화 · 에코 지갑 제외</small></p></div>}</section>
 }
