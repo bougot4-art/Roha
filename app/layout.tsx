@@ -1,0 +1,1 @@
+import './globals.css'; import type {ReactNode} from 'react'; export const metadata={title:'ECHO',description:'상상 속 존재와 이어지는 일상.'}; export default function Layout({children}:{children:ReactNode}){return <html lang="ko"><body>{children}</body></html>}
