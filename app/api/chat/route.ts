@@ -11,6 +11,7 @@ export async function POST(req:Request){
  if(!authUrl||!authKey)return fail('계정 인증 서비스 설정을 확인해 줘.',503);
  try{const auth=await fetch(authUrl+'/auth/v1/user',{headers:{apikey:authKey,Authorization:authorization},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!auth.ok)return fail('로그인 세션이 만료되었거나 유효하지 않아. 다시 로그인해 줘.',401);const user=await auth.json();if(!user.id||user.is_anonymous)return fail('회원가입 또는 로그인이 필요해.',401);}catch{return fail('계정 인증 서비스에 연결하지 못했어.',503);}
 
+ try{const age=await fetch(authUrl+'/rest/v1/echo_age_profile?select=user_id',{headers:{apikey:authKey,Authorization:authorization},cache:'no-store',signal:AbortSignal.timeout(8000)});if(!age.ok)return fail('연령 정보 확인 실패',503);if(!(await age.json()).length)return fail('MY에서 생년월일을 먼저 등록해 줘.',403);}catch{return fail('연령 정보 확인 실패',503);}
  const token=(process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN||'').trim();
  if(!token)return fail('AI Gateway 인증이 필요해.',503);
  if(!/^[\x21-\x7e]+$/.test(token))return fail('AI Gateway 인증 값에 공백 또는 허용되지 않는 문자가 있어. 환경 변수에 발급된 키만 저장해 줘.',503);
